@@ -1,0 +1,40 @@
+{
+  "name": "the-archive-web",
+  "version": "0.1.0",
+  "description": "The Archive web app: React + Vite, typed from openapi/api.yaml and openapi/store.yaml.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc -p tsconfig.web.json && tsc -p tsconfig.web-tests.json && tsc -p tsconfig.ui-tests.json",
+    "lint": "biome lint",
+    "test": "tsx --test \"web/tests/**/*.test.ts\"",
+    "test:ui": "playwright test --project=desktop --project=phone",
+    "test:e2e": "ARCHIVE_E2E=only bash scripts/ui.sh . e2e 4400",
+    "build": "vite build",
+    "contract": "bash scripts/contract-types.sh",
+    "contract:check": "bash scripts/contract-types.sh --check"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

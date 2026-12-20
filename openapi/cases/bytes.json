@@ -1,0 +1,24 @@
+{
+  "about": "Sizes in messages and on screen: 1024-based, never 1024 of a unit. The api (ByteSizes), the store (Bytes) and the web (web/src/contract/bytes.ts) must agree on each.",
+  "sizes": [
+    { "bytes": 0, "text": "0 bytes" },
+    { "bytes": 1, "text": "1 byte" },
+    { "bytes": 1023, "text": "1023 bytes" },
+    { "bytes": 1024, "text": "1 KB" },
+    { "bytes": 1536, "text": "1.5 KB" },
+    { "bytes": 10000, "text": "9.8 KB" },
+    { "bytes": 1048575, "text": "1 MB" },
+    { "bytes": 15728640, "text": "15 MB" },
+    { "bytes": 16777216, "text": "16 MB" },
+    { "bytes": 17825792, "text": "17 MB" },
+    { "bytes": 5368709120, "text": "5 GB" },
+    { "bytes": 268435456000, "text": "250 GB" },
+    { "bytes": 3298534883328, "text": "3 TB" },
+    { "bytes": 2251799813685248, "text": "2,048 TB" }
+  ],
+  "counts": [
+    { "bytes": 1, "text": "1 byte" },
+    { "bytes": 215, "text": "215 bytes" },
+    { "bytes": 1234567, "text": "1,234,567 bytes" }
+  ]
+}

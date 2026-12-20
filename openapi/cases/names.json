@@ -1,0 +1,86 @@
+{
+  "about": "Name rules. The api (DisplayNames, PersonNames) and the web (web/src/contract) must agree on each.",
+  "displayNames": {
+    "valid": [
+      {
+        "input": "  Trip 2010 ",
+        "output": "Trip 2010"
+      },
+      {
+        "input": "Cafe\u0301",
+        "output": "Caf\u00e9"
+      },
+      {
+        "input": "\u00a0Notes\u3000",
+        "output": "Notes"
+      },
+      {
+        "input": "Beach \ud83c\udf34",
+        "output": "Beach \ud83c\udf34"
+      },
+      {
+        "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "output": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ],
+    "invalid": [
+      "",
+      "   ",
+      "a/b",
+      "a\\b",
+      "..",
+      ".",
+      "a\u0007b",
+      "a\u0085b",
+      "a\ud800b",
+      "a\udc00b",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+  },
+  "personNames": {
+    "normalize": [
+      {
+        "input": "  Jason   Kim ",
+        "output": "Jason Kim"
+      },
+      {
+        "input": "Ana\tMar\u00eda",
+        "output": "Ana Mar\u00eda"
+      },
+      {
+        "input": "Jose\u0301",
+        "output": "Jos\u00e9"
+      }
+    ],
+    "sameKey": [
+      [
+        "Jason Kim",
+        "  jason   KIM"
+      ],
+      [
+        "Jose\u0301",
+        "Jos\u00e9"
+      ],
+      [
+        "\uff2a\uff41\uff53\uff4f\uff4e",
+        "jason"
+      ]
+    ],
+    "differentKey": [
+      [
+        "Jason Kim",
+        "Jason Kimm"
+      ]
+    ],
+    "valid": [
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "Ana"
+    ],
+    "invalid": [
+      "   ",
+      "a\u0000b",
+      "Zoe\ud800",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+  }
+}

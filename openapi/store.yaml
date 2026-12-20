@@ -1,0 +1,489 @@
+openapi: 3.1.1
+info:
+  title: Archive store
+  version: 0.1.0
+  description: |
+    The file store on the owner's PC. Browsers send and fetch bytes here
+    directly; the api only sends small JSON (complete, delete, health).
+
+    Every route but /health needs a grant the api signed (x-grant: its
+    action), for the id in the path. Grants ride in "Authorization: Bearer
+    <grant>"; rendition routes also take ?grant= because media elements can't
+    send headers. Any refusal is 401 grant_refused.
+
+    Every route may also answer 400 invalid_request, for a header, Host, path
+    or query that Tomcat or Spring Security's firewall refuses, and 403
+    origin_refused, for an Origin Spring can't read. A refused preflight is
+    403 origin_refused too. A request line over Tomcat's limit is 414. JSON
+    answers are application/json whatever Accept says. A method and path no
+    operation serves is 404 no_route, a code no operation answers, so it is
+    never taken for a missing upload or blob (not_found).
+
+    Every answer has Content-Security-Policy: default-src 'none';
+    frame-ancestors 'none'; sandbox, Cache-Control: no-store,
+    X-Content-Type-Options: nosniff, Referrer-Policy: no-referrer,
+    X-Frame-Options: DENY and Cross-Origin-Resource-Policy: cross-origin
+    (browsers load its media from the web app's origin). Answers
+    never carry the store's paths or anything about the machine: ids only,
+    and generic error messages. CORS allows only ARCHIVE_WEB_ORIGINS, without
+    credentials, and exposes Upload-Offset, Upload-Length, Content-Length,
+    Content-Range and Accept-Ranges.
+
+    x-caller: who calls the route (anyone, browser, api).
+servers:
+  - url: http://127.0.0.1:4302
+    description: Local store (loopback only)
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Whether the store and its disk are up. The body is always exactly {"status":"ok"}.
+      x-grant: none
+      x-caller: anyone
+      responses:
+        "200":
+          description: Up.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/OriginRefused" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /uploads/{uploadId}:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    head:
+      operationId: uploadStatus
+      summary: How many bytes of the upload the store has (0 before the first chunk).
+      x-grant: upload
+      x-caller: browser
+      security:
+        - grant: []
+      responses:
+        "200":
+          description: The current offset and the declared length.
+          headers:
+            Upload-Offset: { $ref: "#/components/headers/UploadOffset" }
+            Upload-Length: { $ref: "#/components/headers/UploadLength" }
+        "400": { description: The request doesn't fit the contract. }
+        "401": { description: Grant refused. }
+        "403": { description: Origin refused. }
+        "404": { description: No such upload. }
+        "409": { description: The upload can't be resumed. }
+        "500": { description: Something went wrong. }
+        "503": { description: The store's disk isn't there. }
+    patch:
+      operationId: uploadChunk
+      summary: Appends one chunk at Upload-Offset. Streamed to disk; the first chunk is sniffed.
+      description: |
+        Before the first byte is written the store refuses a declared size over
+        its per-file cap (413) or one that doesn't fit the quota or the disk
+        (507). A wrong offset is 409 with the real one in Upload-Offset. Bytes
+        past the declared size are refused (400). A first chunk that isn't an
+        accepted type is refused at once (415 unsupported_type).
+      x-grant: upload
+      x-caller: browser
+      security:
+        - grant: []
+      parameters:
+        - name: Upload-Offset
+          in: header
+          required: true
+          description: Where this chunk starts.
+          schema: { type: integer, format: int64, minimum: 0 }
+        - name: Content-Length
+          in: header
+          required: true
+          description: At most 67108864 (64 MiB); the web sends 8 MiB.
+          schema: { type: integer, minimum: 0, maximum: 67108864 }
+      requestBody:
+        required: true
+        content:
+          application/offset+octet-stream:
+            schema: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        "204":
+          description: Taken.
+          headers:
+            Upload-Offset: { $ref: "#/components/headers/UploadOffset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/GrantRefused" }
+        "403": { $ref: "#/components/responses/OriginRefused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "408": { $ref: "#/components/responses/BadRequest" }
+        "409":
+          description: Wrong offset (the real one is in Upload-Offset), or the upload can't take more.
+          headers:
+            Upload-Offset:
+              description: The store's real offset, when the offset was wrong.
+              required: false
+              schema: { type: integer, format: int64, minimum: 0 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedType" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        "507": { $ref: "#/components/responses/QuotaExceeded" }
+    delete:
+      operationId: uploadAbort
+      summary: Drops a pending upload and frees its space.
+      x-grant: upload
+      x-caller: browser
+      security:
+        - grant: []
+      responses:
+        "204": { description: Dropped. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/GrantRefused" }
+        "403": { $ref: "#/components/responses/OriginRefused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /uploads/{uploadId}/complete:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    post:
+      operationId: uploadComplete
+      summary: Checks the size, sniffs the whole file, files it under a new blob id and starts its derivatives.
+      description: |
+        Idempotent per upload id: a retry returns the same BlobInfo, with the
+        derivative state as it is now. The sniffed type must fit the grant's
+        declared one (415 otherwise): the same kind, or, since MP4, MOV and M4A
+        are one container whose tracks decide video or audio, any of
+        video/mp4, video/quicktime and audio/mp4 when one of those or
+        audio/aac was declared.
+      x-grant: complete
+      x-caller: api
+      security:
+        - grant: []
+      responses:
+        "200":
+          description: The new blob.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BlobInfo" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/GrantRefused" }
+        "403": { $ref: "#/components/responses/OriginRefused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedType" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        "507": { $ref: "#/components/responses/QuotaExceeded" }
+  /blobs/{blobId}:
+    parameters:
+      - $ref: "#/components/parameters/BlobId"
+    get:
+      operationId: blobInfo
+      summary: What the store knows about one blob, including its live derivative state.
+      x-grant: view
+      x-caller: browser
+      security:
+        - grant: []
+      responses:
+        "200":
+          description: The blob.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BlobInfo" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/GrantRefused" }
+        "403": { $ref: "#/components/responses/OriginRefused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: blobDelete
+      summary: Deletes a blob and its derivatives.
+      x-grant: delete
+      x-caller: api
+      security:
+        - grant: []
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/GrantRefused" }
+        "403": { $ref: "#/components/responses/OriginRefused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /blobs/{blobId}/{rendition}:
+    parameters:
+      - $ref: "#/components/parameters/BlobId"
+      - name: rendition
+        in: path
+        required: true
+        schema: { $ref: "#/components/schemas/RenditionName" }
+    get:
+      operationId: blobRendition
+      summary: The bytes of one rendition, with Range support.
+      description: |
+        Content-Type is the rendition's real type; Content-Disposition carries
+        the file name from the view grant, encoded, never a path. ?download=1
+        asks for an attachment.
+      x-grant: view
+      x-caller: browser
+      security:
+        - grant: []
+        - grantQuery: []
+      parameters:
+        - name: grant
+          in: query
+          required: false
+          description: The view grant, for media elements and new tabs that can't send headers.
+          schema: { type: string, minLength: 1 }
+        - name: download
+          in: query
+          required: false
+          schema: { type: string, enum: ["1"] }
+        - name: Range
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: The whole rendition.
+          headers:
+            Accept-Ranges: { $ref: "#/components/headers/AcceptRanges" }
+            Content-Disposition: { $ref: "#/components/headers/ContentDisposition" }
+          content:
+            "*/*":
+              schema: { type: string, contentMediaType: application/octet-stream }
+        "206":
+          description: One byte range of it.
+          headers:
+            Accept-Ranges: { $ref: "#/components/headers/AcceptRanges" }
+            Content-Disposition: { $ref: "#/components/headers/ContentDisposition" }
+            Content-Range:
+              required: true
+              schema: { type: string, pattern: "^bytes [0-9]+-[0-9]+/[0-9]+$" }
+          content:
+            "*/*":
+              schema: { type: string, contentMediaType: application/octet-stream }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/GrantRefused" }
+        "403": { $ref: "#/components/responses/OriginRefused" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "416":
+          description: The range is past the end of the file.
+          headers:
+            Content-Range:
+              required: true
+              schema: { type: string, pattern: "^bytes \\*/[0-9]+$" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  securitySchemes:
+    grant:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: A grant the api signed with Ed25519 (JWS alg EdDSA); see docs/architecture.md, Grants.
+    grantQuery:
+      type: apiKey
+      in: query
+      name: grant
+  parameters:
+    UploadId:
+      name: uploadId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    BlobId:
+      name: blobId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/BlobId" }
+  headers:
+    UploadOffset:
+      description: Bytes the store has.
+      required: true
+      schema: { type: integer, format: int64, minimum: 0 }
+    UploadLength:
+      description: The declared size of the upload.
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    AcceptRanges:
+      required: true
+      schema: { type: string, const: bytes }
+    ContentDisposition:
+      required: true
+      schema: { type: string, pattern: "^(inline|attachment); filename=" }
+  responses:
+    BadRequest:
+      description: The request doesn't fit the contract (invalid_request).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    GrantRefused:
+      description: No grant, or not a valid one for this action and id (grant_refused).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    OriginRefused:
+      description: An Origin Spring can't read (origin_refused).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: No such upload, blob or rendition (not_found).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Conflict:
+      description: Clashes with the upload's state (conflict).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    PayloadTooLarge:
+      description: Over the per-file cap or the chunk limit (payload_too_large).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    UnsupportedType:
+      description: The bytes aren't a type Archive takes, or not the declared kind (unsupported_type).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    QuotaExceeded:
+      description: Over the total quota, or the disk is full (quota_exceeded).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Internal:
+      description: Something went wrong (internal). Never says what; details go only to the store's own log.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Unavailable:
+      description: The store's disk isn't there, or it can't save right now (store_unavailable).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+  schemas:
+    BlobId:
+      description: Store-generated, 128 random bits as lowercase hex. Never derived from a name or path.
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    RenditionName:
+      description: original, the uploaded bytes; display, the browser-friendly copy; poster, a small JPEG.
+      type: string
+      enum: [original, display, poster]
+    AssetKind:
+      type: string
+      enum: [image, video, audio, pdf]
+    AcceptedMime:
+      description: Every type Archive takes. The store decides the real type by sniffing the bytes.
+      type: string
+      enum:
+        - application/pdf
+        - image/jpeg
+        - image/png
+        - image/heic
+        - image/heif
+        - image/webp
+        - video/mp4
+        - video/quicktime
+        - audio/mpeg
+        - audio/mp4
+        - audio/aac
+    DerivativeState:
+      description: |
+        not-needed: the original plays in every browser. pending: the store is
+        making a playable copy. ready: a playable copy exists (rendition
+        "display"). failed: making it failed; the original is kept.
+        no-transcoder: the store has no ffmpeg ("no playable copy yet").
+      type: string
+      enum: [not-needed, pending, ready, failed, no-transcoder]
+    PartialDate:
+      description: When the thing was made (the photo taken), never a time. A day needs a month and must exist in it.
+      type: object
+      additionalProperties: false
+      required: [year]
+      properties:
+        year: { type: integer, minimum: 1000, maximum: 9999 }
+        month: { type: integer, minimum: 1, maximum: 12 }
+        day: { type: integer, minimum: 1, maximum: 31 }
+      dependentRequired:
+        day: [month]
+    RenditionInfo:
+      type: object
+      additionalProperties: false
+      required: [mime, size]
+      properties:
+        mime: { type: string }
+        size: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+    BlobInfo:
+      description: What the store knows about one blob.
+      type: object
+      additionalProperties: false
+      required: [blobId, kind, mime, size, capturedOn, derivative, renditions]
+      properties:
+        blobId: { $ref: "#/components/schemas/BlobId" }
+        kind: { $ref: "#/components/schemas/AssetKind" }
+        mime: { $ref: "#/components/schemas/AcceptedMime" }
+        size: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+        capturedOn:
+          description: The local day it was taken, as written in the file's own metadata, if any.
+          oneOf:
+            - $ref: "#/components/schemas/PartialDate"
+            - type: "null"
+        derivative: { $ref: "#/components/schemas/DerivativeState" }
+        renditions:
+          type: object
+          additionalProperties: false
+          required: [original]
+          properties:
+            original: { $ref: "#/components/schemas/RenditionInfo" }
+            display: { $ref: "#/components/schemas/RenditionInfo" }
+            poster: { $ref: "#/components/schemas/RenditionInfo" }
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: ok }
+    ErrorCode:
+      description: Error codes for both the api and the store.
+      type: string
+      enum:
+        - invalid_request
+        - unauthenticated
+        - forbidden
+        - not_found
+        - no_route
+        - conflict
+        - origin_refused
+        - private_folders_not_supported
+        - shared_folders_not_supported
+        - payload_too_large
+        - quota_exceeded
+        - unsupported_type
+        - grant_refused
+        - store_unavailable
+        - database_unavailable
+        - sign_in_unavailable
+        - not_implemented
+        - internal
+    ApiError:
+      description: Every error answer. Its message is for people and generic, never a path, an exception message or tool output.
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string }

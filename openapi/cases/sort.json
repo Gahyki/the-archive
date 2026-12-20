@@ -1,0 +1,91 @@
+{
+  "about": "The one listing order. AssetOrder (api) and compareAssets (web) must both give each expected list.",
+  "cases": [
+    {
+      "name": "capturedOn newest first, then no capturedOn by upload time, newest first",
+      "assets": [
+        { "id": "00000000-0000-4000-8000-000000000001", "name": "no-date-old.jpg", "uploadedAt": "2024-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000002", "name": "year-2010.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010 } },
+        { "id": "00000000-0000-4000-8000-000000000003", "name": "full-2010.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6, "day": 15 } },
+        { "id": "00000000-0000-4000-8000-000000000004", "name": "no-date-new.jpg", "uploadedAt": "2025-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000005", "name": "month-2010-06.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6 } },
+        { "id": "00000000-0000-4000-8000-000000000006", "name": "full-2012.jpg", "uploadedAt": "2019-01-01T00:00:00.000Z", "capturedOn": { "year": 2012, "month": 1, "day": 1 } }
+      ],
+      "expected": ["full-2012.jpg", "full-2010.jpg", "month-2010-06.jpg", "year-2010.jpg", "no-date-new.jpg", "no-date-old.jpg"]
+    },
+    {
+      "name": "equal capturedOn falls back to upload time, newest first",
+      "assets": [
+        { "id": "00000000-0000-4000-8000-000000000011", "name": "a-day-old.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6, "day": 15 } },
+        { "id": "00000000-0000-4000-8000-000000000012", "name": "b-day-new.jpg", "uploadedAt": "2021-01-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6, "day": 15 } },
+        { "id": "00000000-0000-4000-8000-000000000013", "name": "c-year-old.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010 } },
+        { "id": "00000000-0000-4000-8000-000000000014", "name": "d-year-new.jpg", "uploadedAt": "2022-01-01T00:00:00.000Z", "capturedOn": { "year": 2010 } },
+        { "id": "00000000-0000-4000-8000-000000000015", "name": "e-day-mid.jpg", "uploadedAt": "2020-06-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6, "day": 15 } }
+      ],
+      "expected": ["b-day-new.jpg", "e-day-mid.jpg", "a-day-old.jpg", "d-year-new.jpg", "c-year-old.jpg"]
+    },
+    {
+      "name": "equal capturedOn and upload time go by name, numbers in names compare as numbers",
+      "assets": [
+        { "id": "00000000-0000-4000-8000-000000000021", "name": "IMG_10.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6, "day": 15 } },
+        { "id": "00000000-0000-4000-8000-000000000022", "name": "img_2.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6, "day": 15 } },
+        { "id": "00000000-0000-4000-8000-000000000023", "name": "IMG_1.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": { "year": 2010, "month": 6, "day": 15 } }
+      ],
+      "expected": ["IMG_1.jpg", "img_2.jpg", "IMG_10.jpg"]
+    },
+    {
+      "name": "no capturedOn and the same upload time go by name",
+      "assets": [
+        { "id": "00000000-0000-4000-8000-000000000031", "name": "b.pdf", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000032", "name": "a.pdf", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null }
+      ],
+      "expected": ["a.pdf", "b.pdf"]
+    },
+    {
+      "name": "upload times compare to the millisecond",
+      "assets": [
+        { "id": "00000000-0000-4000-8000-000000000041", "name": "first.jpg", "uploadedAt": "2020-01-01T00:00:00.001Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000042", "name": "second.jpg", "uploadedAt": "2020-01-01T00:00:00.002Z", "capturedOn": null }
+      ],
+      "expected": ["second.jpg", "first.jpg"]
+    },
+    {
+      "name": "case-only differences in names keep one stable order, then the id decides",
+      "assets": [
+        { "id": "00000000-0000-4000-8000-000000000052", "name": "same.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000051", "name": "same.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000053", "name": "Same.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null }
+      ],
+      "expected": ["Same.jpg", "same.jpg", "same.jpg"],
+      "expectedIds": ["00000000-0000-4000-8000-000000000053", "00000000-0000-4000-8000-000000000051", "00000000-0000-4000-8000-000000000052"]
+    },
+    {
+      "name": "names: lower case with accents and marks dropped, then character by character by code, runs of digits as numbers",
+      "assets": [
+        { "id": "00000000-0000-4000-8000-000000000070", "name": "a01.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000071", "name": "a_b.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000072", "name": "a.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000073", "name": "a b.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000074", "name": "IMG-1.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000075", "name": "IMG 2.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000076", "name": "IMG_3.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000077", "name": "photo.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000078", "name": "photo (1).jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000079", "name": "photo1.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000080", "name": "Éclair.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000081", "name": "eclair2.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000082", "name": "ﬁle.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000083", "name": "file 10.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000084", "name": "file 9.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000085", "name": "café.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000086", "name": "cafe.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000087", "name": "Cafe.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000088", "name": "café.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000089", "name": "IMG_002.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000090", "name": "photo", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null },
+        { "id": "00000000-0000-4000-8000-000000000091", "name": "Photo.jpg", "uploadedAt": "2020-01-01T00:00:00.000Z", "capturedOn": null }
+      ],
+      "expected": ["a b.jpg", "a.jpg", "a01.jpg", "a_b.jpg", "Cafe.jpg", "cafe.jpg", "café.jpg", "café.jpg", "Éclair.jpg", "eclair2.jpg", "file 9.jpg", "file 10.jpg", "ﬁle.jpg", "IMG 2.jpg", "IMG-1.jpg", "IMG_002.jpg", "IMG_3.jpg", "photo", "photo (1).jpg", "Photo.jpg", "photo.jpg", "photo1.jpg"]
+    }
+  ]
+}

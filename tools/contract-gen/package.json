@@ -1,0 +1,12 @@
+{
+  "name": "the-archive-contract-gen",
+  "version": "0.1.0",
+  "description": "Generates web/src/contract/*.gen.ts from openapi/*.yaml. Kept apart because openapi-typescript needs TypeScript 5's compiler API, which TypeScript 7 doesn't ship.",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

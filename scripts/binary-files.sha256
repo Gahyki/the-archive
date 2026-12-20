@@ -1,0 +1,8 @@
+621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  gradle/wrapper/gradle-wrapper.jar
+e036f3beaae222e36c24aa058cdbcef28e2eb518d35339c0832d2daad3f818a5  store/src/test/resources/fixtures/boxes-2015-12-31.heic
+435c16a522698b92186030057dad51afcb2e11d936f9a2146b9a983fc8aea9b0  store/src/test/resources/fixtures/boxes-h264-2021-03-04.mp4
+de3163d815aee4ce83e96905dbf5ed41645c754365e1a924cb912df3d7155ae4  store/src/test/resources/fixtures/boxes-hevc-2019-07-04.mov
+6d60ae646caf1e17141c83acf37a602124959aeadf3ef096fa833b32a1a4aac9  store/src/test/resources/fixtures/photo-2010-06-15.jpg
+a8d6141ff55233543931dfa453f8cd2d1169ffa0a55c5428e4dc904082853fdd  store/src/test/resources/fixtures/pixels.png
+fd3a3cbfa49ef58101025498a8caa030ea3779c3b9cf303ad271cc92b26ff3df  store/src/test/resources/fixtures/silence.mp3
+435c16a522698b92186030057dad51afcb2e11d936f9a2146b9a983fc8aea9b0  ui-tests/mock/boxes-h264-2021-03-04.mp4

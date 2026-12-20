@@ -1,0 +1,18 @@
+@import "tailwindcss" source("..");
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+  background: #000;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: #000;
+  color: rgb(229 229 229);
+  -webkit-font-smoothing: antialiased;
+}

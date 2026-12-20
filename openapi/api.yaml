@@ -1,0 +1,921 @@
+openapi: 3.1.1
+info:
+  title: Archive api
+  version: 0.1.0
+  description: |
+    The api the web app calls. JSON only, but for the sign-in routes'
+    redirects and sign-out's 204, which have no body: file bytes never pass
+    through it.
+
+    x-auth on each operation: "none" (anyone), "account" (a signed-in owner
+    or premium account: 401 unauthenticated without sign-in, 403 forbidden for
+    members) or "sign-in" (the sign-in routes: anyone, signed in or not; a
+    browser navigates to start and callback, and the app POSTs sign-out).
+    With OpenID Connect sign-in, any answer may also carry Set-Cookie
+    (SetCookie): a session whose role was read again gets its new cookie,
+    and an ended one is cleared.
+    Every POST, PUT, PATCH and DELETE also needs an Origin from
+    ARCHIVE_WEB_ORIGINS (403 origin_refused). A request body over 64 KiB is
+    413 payload_too_large on every route. Every answer has Cache-Control:
+    no-store unless the operation says otherwise. Errors are ApiError. Every
+    route may also answer 400 invalid_request, for a header, Host, path or
+    query that Tomcat or Spring Security's firewall refuses; a request line
+    over Tomcat's limit is 414. JSON answers are application/json whatever
+    Accept says.
+servers:
+  - url: http://127.0.0.1:4301
+    description: Local api (loopback only)
+tags:
+  - name: health
+  - name: auth
+  - name: status
+  - name: folders
+  - name: assets
+  - name: tags
+  - name: uploads
+paths:
+  /api/health:
+    get:
+      operationId: health
+      tags: [health]
+      summary: Whether the api is up. Says nothing else.
+      x-auth: none
+      responses:
+        "200":
+          description: Up.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/status:
+    get:
+      operationId: status
+      tags: [status]
+      summary: Whether the owner's PC (the store) is on, from one cached check a minute.
+      x-auth: account
+      responses:
+        "200":
+          description: The cached state.
+          headers:
+            Cache-Control:
+              description: private, max-age=<seconds until the entry is stale>; 0 for unknown or stale.
+              required: true
+              schema: { type: string, pattern: "^private, max-age=[0-9]+$" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatusResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/me:
+    get:
+      operationId: me
+      tags: [auth]
+      summary: The signed-in account.
+      x-auth: account
+      responses:
+        "200":
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/auth/sign-in:
+    get:
+      operationId: signIn
+      tags: [auth]
+      summary: Starts sign-in at the OpenID Connect provider (the code flow with PKCE S256). A page navigation, not a fetch.
+      x-auth: sign-in
+      responses:
+        "302":
+          description: To the provider's authorize endpoint, with a new sign-in state cookie (state, nonce and the PKCE verifier, sealed; 10 minutes).
+          headers:
+            Location:
+              description: The provider's authorize endpoint, with response_type, client_id, redirect_uri, scope, state, nonce, code_challenge and code_challenge_method.
+              required: true
+              schema: { type: string, pattern: "^https?://[^?#]+[?]response_type=code&" }
+            Set-Cookie:
+              description: The sign-in state cookie (HttpOnly, SameSite=Lax, Path=/; Secure and __Host- over https).
+              required: true
+              schema: { $ref: "#/components/schemas/SetCookie" }
+        "303":
+          description: Sign-in isn't set up (no ARCHIVE_OIDC_ISSUER).
+          headers:
+            Location:
+              required: true
+              schema: { type: string, const: "/#sign-in=unavailable" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/SignInUnavailable" }
+  /api/auth/callback:
+    get:
+      operationId: signInCallback
+      tags: [auth]
+      summary: Where the provider sends the browser back. Checks iss and state against the sign-in state cookie, swaps the code, checks the ID token, then sets the session cookie.
+      description: |
+        The sign-in state cookie is cleared whatever happens. Any check that
+        fails, an error from the provider among them, ends at
+        /#sign-in=failed with no session. A member gets a session too;
+        AccessPolicy refuses it (403) on every account route.
+      x-auth: sign-in
+      parameters:
+        - { name: code, in: query, required: false, schema: { type: string } }
+        - { name: state, in: query, required: false, schema: { type: string } }
+        - { name: iss, in: query, required: false, schema: { type: string } }
+        - { name: error, in: query, required: false, schema: { type: string } }
+        - { name: error_description, in: query, required: false, schema: { type: string } }
+        - { name: error_uri, in: query, required: false, schema: { type: string } }
+      responses:
+        "303":
+          description: To the app, signed in (/), or with the reason sign-in didn't work (/#sign-in=failed), or isn't set up (/#sign-in=unavailable).
+          headers:
+            Location:
+              required: true
+              schema: { type: string, enum: ["/", "/#sign-in=failed", "/#sign-in=unavailable"] }
+            Set-Cookie:
+              description: Clears the sign-in state cookie and, when signed in, sets the session cookie (24 hours at most).
+              schema: { $ref: "#/components/schemas/SetCookie" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/auth/sign-out:
+    post:
+      operationId: signOut
+      tags: [auth]
+      summary: Ends the Archive session. Revokes its refresh token at the provider, which ends its token family there, and clears both cookies whatever the provider answers. The provider's own session stays.
+      x-auth: sign-in
+      responses:
+        "204":
+          description: Signed out of Archive.
+          headers:
+            Set-Cookie:
+              description: Clears the sign-in state and session cookies (Max-Age=0).
+              required: true
+              schema: { $ref: "#/components/schemas/SetCookie" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/folders:
+    get:
+      operationId: listFolders
+      tags: [folders]
+      summary: Every folder the account can see, flat; the client builds the tree from parentId.
+      x-auth: account
+      responses:
+        "200":
+          description: The folders.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FolderListResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: createFolder
+      tags: [folders]
+      summary: Makes a child folder. Private and shared folders are refused for now (422).
+      x-auth: account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateFolderRequest" }
+      responses:
+        "201":
+          description: The new folder.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/VisibilityNotSupported" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/folders/{folderId}:
+    parameters:
+      - $ref: "#/components/parameters/FolderId"
+    patch:
+      operationId: updateFolder
+      tags: [folders]
+      summary: Renames or moves a folder. Its creator or the owner role; never a root.
+      x-auth: account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateFolderRequest" }
+      responses:
+        "200":
+          description: The folder as it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Folder" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/VisibilityNotSupported" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: deleteFolder
+      tags: [folders]
+      summary: Deletes a folder. 409 when it isn't empty, unless recursive=true.
+      x-auth: account
+      parameters:
+        - $ref: "#/components/parameters/Recursive"
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/folders/{folderId}/assets:
+    parameters:
+      - $ref: "#/components/parameters/FolderId"
+    get:
+      operationId: listAssets
+      tags: [assets]
+      summary: One page of a folder's assets, in the one listing order (docs/architecture.md, Tags and order).
+      x-auth: account
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/AssetPageLimit"
+      responses:
+        "200":
+          description: The page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssetListResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/assets/{assetId}:
+    parameters:
+      - $ref: "#/components/parameters/AssetId"
+    get:
+      operationId: getAsset
+      tags: [assets]
+      summary: One asset's details (name, size, upload time, tags), without its bytes.
+      x-auth: account
+      responses:
+        "200":
+          description: The asset.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    patch:
+      operationId: updateAsset
+      tags: [assets]
+      summary: Renames or moves an asset. Its uploader or the owner role.
+      x-auth: account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAssetRequest" }
+      responses:
+        "200":
+          description: The asset as it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: deleteAsset
+      tags: [assets]
+      summary: Deletes an asset and asks the store to delete its blob. Its uploader or the owner role.
+      x-auth: account
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/assets/{assetId}/view:
+    parameters:
+      - $ref: "#/components/parameters/AssetId"
+    post:
+      operationId: viewAsset
+      tags: [assets]
+      summary: A short-lived view grant for the asset's blob, for the browser to fetch it from the store.
+      x-auth: account
+      responses:
+        "200":
+          description: The grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViewGrantResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/assets/{assetId}/tags:
+    parameters:
+      - $ref: "#/components/parameters/AssetId"
+    put:
+      operationId: setTags
+      tags: [tags]
+      summary: Replaces the asset's tags (when it was taken, who is in it). Anyone who can see a public folder.
+      x-auth: account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetTagsRequest" }
+      responses:
+        "200":
+          description: The asset with its new tags.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/people:
+    get:
+      operationId: listPeople
+      tags: [tags]
+      summary: People tagged on assets the account can see, for autocomplete.
+      x-auth: account
+      parameters:
+        - $ref: "#/components/parameters/PeopleQuery"
+        - $ref: "#/components/parameters/PeopleLimit"
+      responses:
+        "200":
+          description: Matching people.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PeopleListResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/uploads:
+    post:
+      operationId: createUpload
+      tags: [uploads]
+      summary: Starts an upload into a folder and returns an upload grant for the store.
+      x-auth: account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUploadRequest" }
+      responses:
+        "201":
+          description: The upload and its grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadGrantResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedType" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/uploads/{uploadId}/grant:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    post:
+      operationId: renewUpload
+      tags: [uploads]
+      summary: A fresh upload grant for the same pending upload (long uploads, resumes).
+      x-auth: account
+      responses:
+        "200":
+          description: The upload and its new grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadGrantResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/uploads/{uploadId}/complete:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    post:
+      operationId: completeUpload
+      tags: [uploads]
+      summary: Asks the store to finish the upload and files the blob as an asset.
+      x-auth: account
+      responses:
+        "201":
+          description: The new asset.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedType" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+        "507": { $ref: "#/components/responses/QuotaExceeded" }
+  /api/uploads/{uploadId}:
+    parameters:
+      - $ref: "#/components/parameters/UploadId"
+    delete:
+      operationId: cancelUpload
+      tags: [uploads]
+      summary: Cancels a pending upload.
+      x-auth: account
+      responses:
+        "204": { description: Cancelled. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+components:
+  parameters:
+    FolderId:
+      name: folderId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Uuid" }
+    AssetId:
+      name: assetId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Uuid" }
+    UploadId:
+      name: uploadId
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/Uuid" }
+    Recursive:
+      name: recursive
+      in: query
+      required: false
+      description: true also deletes every folder and file inside, if the account may delete each of them.
+      schema: { type: string, enum: ["true", "false"] }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: nextCursor from the previous page, as is.
+      schema: { type: string, minLength: 1, maxLength: 2048 }
+    AssetPageLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+    PeopleQuery:
+      name: q
+      in: query
+      required: false
+      description: Start of a name; matched on the person key (case and Unicode form ignored).
+      schema: { type: string, maxLength: 80, pattern: '^[^\x00-\x08\x0e-\x1f\x7f-\x9f]*$' }
+    PeopleLimit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+  responses:
+    BadRequest:
+      description: The request doesn't fit the contract (invalid_request).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Unauthenticated:
+      description: No sign-in (unauthenticated).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Forbidden:
+      description: A member account (forbidden), a refused Origin (origin_refused), or not allowed to do this (forbidden).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: No such thing, or not visible to this account (not_found).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Conflict:
+      description: Clashes with what is there now (conflict).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    PayloadTooLarge:
+      description: The body, or the declared file, is too large (payload_too_large).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    UnsupportedType:
+      description: Not a type Archive takes (unsupported_type).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    VisibilityNotSupported:
+      description: Private or shared folders aren't supported yet (private_folders_not_supported, shared_folders_not_supported).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Internal:
+      description: Something went wrong (internal). Never says what.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    BadGateway:
+      description: The store's answer couldn't be used (store_unavailable).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Unavailable:
+      description: The store or the database didn't answer, or grants aren't set up (store_unavailable, database_unavailable, not_implemented).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    SignInUnavailable:
+      description: The sign-in provider didn't answer, or its discovery document isn't one the api takes (sign_in_unavailable).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    QuotaExceeded:
+      description: The store has no room for the file (quota_exceeded).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+  schemas:
+    SetCookie:
+      description: One of the api's two cookies, set or cleared (Max-Age=0).
+      type: string
+      pattern: "^(__Host-)?archive-(signin|session)=[A-Za-z0-9_-]*; Max-Age=[0-9]+; Path=/; HttpOnly; SameSite=Lax(; Secure)?$"
+    Uuid:
+      type: string
+      format: uuid
+    IsoDateTime:
+      type: string
+      format: date-time
+    HttpUrl:
+      type: string
+      format: uri
+      pattern: "^https?://"
+    BlobId:
+      description: Store-generated, 128 random bits as lowercase hex. Never derived from a name or path.
+      type: string
+      pattern: "^[0-9a-f]{32}$"
+    DisplayName:
+      description: A folder or asset name, trimmed and NFC-normalized by the api. Display only, never a path.
+      type: string
+      minLength: 1
+      maxLength: 255
+      pattern: '^[^/\\\x00-\x1f\x7f-\x9f]+$'
+      not: { enum: [".", ".."] }
+    Role:
+      description: TheWeb's roles, highest first. Archive admits owner and premium.
+      type: string
+      enum: [owner, premium, member]
+    Account:
+      type: object
+      additionalProperties: false
+      required: [sub, email, role]
+      properties:
+        sub: { type: string, minLength: 1, maxLength: 255 }
+        email: { type: string, format: email }
+        role: { $ref: "#/components/schemas/Role" }
+    MeResponse:
+      type: object
+      additionalProperties: false
+      required: [account]
+      properties:
+        account: { $ref: "#/components/schemas/Account" }
+    Visibility:
+      description: "public: every admitted account. private: only its owner. shared: its owner and the accounts it is shared with; only its owner until share lists exist."
+      type: string
+      enum: [public, private, shared]
+    Folder:
+      type: object
+      additionalProperties: false
+      required: [id, parentId, name, visibility, ownerSub, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        parentId:
+          description: null for a root (the public root, or later an account's private or shared roots).
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+        name: { type: string }
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        ownerSub: { type: string, minLength: 1 }
+        createdAt: { $ref: "#/components/schemas/IsoDateTime" }
+    FolderListResponse:
+      type: object
+      additionalProperties: false
+      required: [folders]
+      properties:
+        folders:
+          type: array
+          items: { $ref: "#/components/schemas/Folder" }
+    CreateFolderRequest:
+      type: object
+      additionalProperties: false
+      required: [parentId, name]
+      properties:
+        parentId: { $ref: "#/components/schemas/Uuid" }
+        name: { $ref: "#/components/schemas/DisplayName" }
+        visibility:
+          allOf:
+            - $ref: "#/components/schemas/Visibility"
+          default: public
+    UpdateFolderRequest:
+      description: A new name, a new parent, or both.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: "#/components/schemas/DisplayName" }
+        parentId: { $ref: "#/components/schemas/Uuid" }
+    AssetKind:
+      type: string
+      enum: [image, video, audio, pdf]
+    AcceptedMime:
+      description: Every type Archive takes. The store decides the real type by sniffing the bytes.
+      type: string
+      enum:
+        - application/pdf
+        - image/jpeg
+        - image/png
+        - image/heic
+        - image/heif
+        - image/webp
+        - video/mp4
+        - video/quicktime
+        - audio/mpeg
+        - audio/mp4
+        - audio/aac
+    DerivativeState:
+      description: |
+        not-needed: the original plays in every browser. pending: the store is
+        making a playable copy. ready: a playable copy exists (rendition
+        "display"). failed: making it failed; the original is kept.
+        no-transcoder: the store has no ffmpeg ("no playable copy yet").
+      type: string
+      enum: [not-needed, pending, ready, failed, no-transcoder]
+    CapturedOnSource:
+      description: file, pre-filled from the file's own metadata; user, set or edited by someone.
+      type: string
+      enum: [file, user]
+    PartialDate:
+      description: When the thing was made (the photo taken), never a time. A day needs a month and must exist in it.
+      type: object
+      additionalProperties: false
+      required: [year]
+      properties:
+        year: { type: integer, minimum: 1000, maximum: 9999 }
+        month: { type: integer, minimum: 1, maximum: 12 }
+        day: { type: integer, minimum: 1, maximum: 31 }
+      dependentRequired:
+        day: [month]
+    Person:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+    PersonName:
+      description: Trimmed, single-spaced and NFC-normalized by the api.
+      type: string
+      minLength: 1
+      maxLength: 80
+      pattern: '^[^\x00-\x1f\x7f-\x9f]+$'
+    Asset:
+      type: object
+      additionalProperties: false
+      required:
+        [id, folderId, name, kind, mime, size, uploadedAt, uploaderSub, uploaderEmail, capturedOn, capturedOnSource, people, derivative]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        folderId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/AssetKind" }
+        mime: { $ref: "#/components/schemas/AcceptedMime" }
+        size: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+        uploadedAt: { $ref: "#/components/schemas/IsoDateTime" }
+        uploaderSub: { type: string, minLength: 1 }
+        uploaderEmail: { type: string }
+        capturedOn:
+          oneOf:
+            - $ref: "#/components/schemas/PartialDate"
+            - type: "null"
+        capturedOnSource:
+          oneOf:
+            - $ref: "#/components/schemas/CapturedOnSource"
+            - type: "null"
+        people:
+          type: array
+          items: { $ref: "#/components/schemas/Person" }
+        derivative:
+          description: A hint that can lag; the viewer reads the live state from the store's BlobInfo.
+          allOf:
+            - $ref: "#/components/schemas/DerivativeState"
+    AssetListResponse:
+      description: One page of a folder's assets. nextCursor null (or absent) on the last page.
+      type: object
+      additionalProperties: false
+      required: [folder, assets]
+      properties:
+        folder: { $ref: "#/components/schemas/Folder" }
+        assets:
+          type: array
+          items: { $ref: "#/components/schemas/Asset" }
+        nextCursor:
+          oneOf:
+            - { type: string, minLength: 1 }
+            - type: "null"
+    UpdateAssetRequest:
+      description: Rename and move. Tags have their own route because their rights differ.
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { $ref: "#/components/schemas/DisplayName" }
+        folderId: { $ref: "#/components/schemas/Uuid" }
+    SetTagsRequest:
+      description: Replaces the asset's tags. people are names; the api finds or creates each person.
+      type: object
+      additionalProperties: false
+      required: [capturedOn, people]
+      properties:
+        capturedOn:
+          oneOf:
+            - $ref: "#/components/schemas/PartialDate"
+            - type: "null"
+        people:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/PersonName" }
+    ViewGrantResponse:
+      description: What the browser needs to fetch one asset's bytes from the store.
+      type: object
+      additionalProperties: false
+      required: [assetId, blobId, storeUrl, grant, expiresAt]
+      properties:
+        assetId: { $ref: "#/components/schemas/Uuid" }
+        blobId: { $ref: "#/components/schemas/BlobId" }
+        storeUrl: { $ref: "#/components/schemas/HttpUrl" }
+        grant: { type: string, minLength: 1 }
+        expiresAt: { $ref: "#/components/schemas/IsoDateTime" }
+    PeopleListResponse:
+      type: object
+      additionalProperties: false
+      required: [people]
+      properties:
+        people:
+          type: array
+          items: { $ref: "#/components/schemas/Person" }
+    UploadStatus:
+      type: string
+      enum: [pending, completed, cancelled]
+    UploadRecord:
+      type: object
+      additionalProperties: false
+      required: [id, folderId, name, size, mime, status, createdAt, expiresAt, assetId]
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        folderId: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        size: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }
+        mime: { $ref: "#/components/schemas/AcceptedMime" }
+        status: { $ref: "#/components/schemas/UploadStatus" }
+        createdAt: { $ref: "#/components/schemas/IsoDateTime" }
+        expiresAt: { $ref: "#/components/schemas/IsoDateTime" }
+        assetId:
+          oneOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
+    CreateUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [folderId, name, size, mime]
+      properties:
+        folderId: { $ref: "#/components/schemas/Uuid" }
+        name: { $ref: "#/components/schemas/DisplayName" }
+        size: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }
+        mime:
+          description: Declared by the client; the store checks the bytes.
+          allOf:
+            - $ref: "#/components/schemas/AcceptedMime"
+    UploadGrantResponse:
+      description: Returned by create and by renew (a fresh grant to resume the same upload).
+      type: object
+      additionalProperties: false
+      required: [upload, storeUrl, grant, grantExpiresAt, chunkBytes]
+      properties:
+        upload: { $ref: "#/components/schemas/UploadRecord" }
+        storeUrl: { $ref: "#/components/schemas/HttpUrl" }
+        grant: { type: string, minLength: 1 }
+        grantExpiresAt: { $ref: "#/components/schemas/IsoDateTime" }
+        chunkBytes: { type: integer, minimum: 1, maximum: 67108864 }
+    StatusState:
+      description: on, the store answered /health; off, it didn't in time; unknown, no entry is stored yet.
+      type: string
+      enum: ["on", "off", unknown]
+    StatusResponse:
+      type: object
+      additionalProperties: false
+      required: [state, checkedAt, maxAgeSeconds]
+      properties:
+        state: { $ref: "#/components/schemas/StatusState" }
+        checkedAt:
+          description: When the stored entry was checked; null while there is none.
+          oneOf:
+            - $ref: "#/components/schemas/IsoDateTime"
+            - type: "null"
+        maxAgeSeconds: { type: integer, minimum: 1 }
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: ok }
+    ErrorCode:
+      description: Error codes for both the api and the store.
+      type: string
+      enum:
+        - invalid_request
+        - unauthenticated
+        - forbidden
+        - not_found
+        - no_route
+        - conflict
+        - origin_refused
+        - private_folders_not_supported
+        - shared_folders_not_supported
+        - payload_too_large
+        - quota_exceeded
+        - unsupported_type
+        - grant_refused
+        - store_unavailable
+        - database_unavailable
+        - sign_in_unavailable
+        - not_implemented
+        - internal
+    ApiError:
+      description: Every error answer. Its message is for people and generic, never a path, an exception message or tool output.
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string }

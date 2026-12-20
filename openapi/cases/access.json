@@ -1,0 +1,329 @@
+{
+  "about": "The access rules. The api's AccessPolicy (AUTH) and the web's can() (web/src/contract/access.ts) must give each expected decision. A case covers every account in accounts and every action in actions. Folder actions name a folder; create-folder names a parent and a visibility; asset actions name an asset and the folder the request says it is in. expected is allowed or a denial.",
+  "accounts": {
+    "owner": { "sub": "test:owner", "email": "owner@example.com", "role": "owner" },
+    "premium": { "sub": "test:premium", "email": "premium@example.com", "role": "premium" },
+    "premium-2": { "sub": "test:premium-2", "email": "premium2@example.com", "role": "premium" },
+    "member": { "sub": "test:member", "email": "member@example.com", "role": "member" },
+    "system": { "sub": "archive:system", "email": "system@example.com", "role": "owner" }
+  },
+  "folders": {
+    "root": { "id": "00000000-0000-4000-8000-000000000001", "parentId": null, "visibility": "public", "ownerSub": "archive:system" },
+    "trips": { "id": "10000000-0000-4000-8000-000000000001", "parentId": "00000000-0000-4000-8000-000000000001", "visibility": "public", "ownerSub": "test:premium" },
+    "elsewhere": { "id": "10000000-0000-4000-8000-000000000002", "parentId": "00000000-0000-4000-8000-000000000001", "visibility": "public", "ownerSub": "test:premium" },
+    "premium-private-root": { "id": "20000000-0000-4000-8000-000000000001", "parentId": null, "visibility": "private", "ownerSub": "test:premium" },
+    "premium-private": { "id": "20000000-0000-4000-8000-000000000002", "parentId": "20000000-0000-4000-8000-000000000001", "visibility": "private", "ownerSub": "test:premium" },
+    "premium-shared-root": { "id": "40000000-0000-4000-8000-000000000001", "parentId": null, "visibility": "shared", "ownerSub": "test:premium" },
+    "premium-shared": { "id": "40000000-0000-4000-8000-000000000002", "parentId": "40000000-0000-4000-8000-000000000001", "visibility": "shared", "ownerSub": "test:premium" }
+  },
+  "assets": {
+    "photo": { "id": "30000000-0000-4000-8000-000000000001", "folderId": "10000000-0000-4000-8000-000000000001", "uploaderSub": "test:premium" },
+    "private-photo": { "id": "30000000-0000-4000-8000-000000000002", "folderId": "20000000-0000-4000-8000-000000000002", "uploaderSub": "test:premium" },
+    "shared-photo": { "id": "30000000-0000-4000-8000-000000000003", "folderId": "40000000-0000-4000-8000-000000000002", "uploaderSub": "test:premium" }
+  },
+  "admits": [
+    { "account": "owner", "admits": true },
+    { "account": "premium", "admits": true },
+    { "account": "member", "admits": false },
+    { "account": "system", "admits": false, "why": "no account may act as the system owner of the public root" }
+  ],
+  "cases": [
+    {
+      "why": "members get nothing, even in public folders",
+      "accounts": ["member"],
+      "actions": ["list", "upload", "rename-folder", "move-folder", "delete-folder"],
+      "folder": "trips",
+      "expected": "not-admitted"
+    },
+    {
+      "why": "members get nothing, even in public folders",
+      "accounts": ["member"],
+      "actions": ["view", "tag", "rename", "move", "delete"],
+      "asset": "photo",
+      "folder": "trips",
+      "expected": "not-admitted"
+    },
+    {
+      "why": "members get nothing, even in public folders",
+      "accounts": ["member"],
+      "actions": ["create-folder"],
+      "parent": "root",
+      "visibility": "public",
+      "expected": "not-admitted"
+    },
+    {
+      "why": "no account may act as the system owner of the public root",
+      "accounts": ["system"],
+      "actions": ["list"],
+      "folder": "root",
+      "expected": "not-admitted"
+    },
+    {
+      "why": "every admitted account can list and upload in public folders",
+      "accounts": ["owner", "premium", "premium-2"],
+      "actions": ["list", "upload"],
+      "folder": "root",
+      "expected": "allowed"
+    },
+    {
+      "why": "every admitted account can list and upload in public folders",
+      "accounts": ["owner", "premium", "premium-2"],
+      "actions": ["list", "upload"],
+      "folder": "trips",
+      "expected": "allowed"
+    },
+    {
+      "why": "every admitted account can view and tag in public folders",
+      "accounts": ["owner", "premium", "premium-2"],
+      "actions": ["view", "tag"],
+      "asset": "photo",
+      "folder": "trips",
+      "expected": "allowed"
+    },
+    {
+      "why": "every admitted account can make a public folder in a public folder",
+      "accounts": ["owner", "premium", "premium-2"],
+      "actions": ["create-folder"],
+      "parent": "root",
+      "visibility": "public",
+      "expected": "allowed"
+    },
+    {
+      "why": "every admitted account can make a public folder in a public folder",
+      "accounts": ["owner", "premium", "premium-2"],
+      "actions": ["create-folder"],
+      "parent": "trips",
+      "visibility": "public",
+      "expected": "allowed"
+    },
+    {
+      "why": "the uploader or the owner role can rename, move or delete an asset",
+      "accounts": ["premium", "owner"],
+      "actions": ["rename", "move", "delete"],
+      "asset": "photo",
+      "folder": "trips",
+      "expected": "allowed"
+    },
+    {
+      "why": "nobody else can rename, move or delete an asset",
+      "accounts": ["premium-2"],
+      "actions": ["rename", "move", "delete"],
+      "asset": "photo",
+      "folder": "trips",
+      "expected": "not-permitted"
+    },
+    {
+      "why": "the creator or the owner role can rename, move or delete a folder",
+      "accounts": ["premium", "owner"],
+      "actions": ["rename-folder", "move-folder", "delete-folder"],
+      "folder": "trips",
+      "expected": "allowed"
+    },
+    {
+      "why": "nobody else can rename, move or delete a folder",
+      "accounts": ["premium-2"],
+      "actions": ["rename-folder", "move-folder", "delete-folder"],
+      "folder": "trips",
+      "expected": "not-permitted"
+    },
+    {
+      "why": "nobody, not even the owner role, can rename, move or delete the public root",
+      "accounts": ["owner", "premium", "premium-2"],
+      "actions": ["rename-folder", "move-folder", "delete-folder"],
+      "folder": "root",
+      "expected": "root-folder"
+    },
+    {
+      "why": "making a private folder is refused today",
+      "accounts": ["owner", "premium"],
+      "actions": ["create-folder"],
+      "parent": "root",
+      "visibility": "private",
+      "expected": "private-folders-not-supported"
+    },
+    {
+      "why": "making a private folder is refused today, even in your own private folder",
+      "accounts": ["premium"],
+      "actions": ["create-folder"],
+      "parent": "premium-private",
+      "visibility": "private",
+      "expected": "private-folders-not-supported"
+    },
+    {
+      "why": "another account can't see a private folder, whatever it asks; the owner role included",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["list", "upload", "rename-folder", "move-folder", "delete-folder"],
+      "folder": "premium-private",
+      "expected": "not-visible"
+    },
+    {
+      "why": "another account can't see a private folder's assets",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["view", "tag", "rename", "move", "delete"],
+      "asset": "private-photo",
+      "folder": "premium-private",
+      "expected": "not-visible"
+    },
+    {
+      "why": "another account can't make folders in a private folder it can't see",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["create-folder"],
+      "parent": "premium-private",
+      "visibility": "private",
+      "expected": "not-visible"
+    },
+    {
+      "why": "someone else's private root stays hidden, not just protected",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["rename-folder"],
+      "folder": "premium-private-root",
+      "expected": "not-visible"
+    },
+    {
+      "why": "its owner can list, upload and manage a private folder",
+      "accounts": ["premium"],
+      "actions": ["list", "upload", "rename-folder", "move-folder", "delete-folder"],
+      "folder": "premium-private",
+      "expected": "allowed"
+    },
+    {
+      "why": "its owner can view, tag and manage the assets in a private folder",
+      "accounts": ["premium"],
+      "actions": ["view", "tag", "rename", "move", "delete"],
+      "asset": "private-photo",
+      "folder": "premium-private",
+      "expected": "allowed"
+    },
+    {
+      "why": "its owner still can't rename, move or delete their private root",
+      "accounts": ["premium"],
+      "actions": ["rename-folder", "move-folder", "delete-folder"],
+      "folder": "premium-private-root",
+      "expected": "root-folder"
+    },
+    {
+      "why": "a branch keeps one visibility: no public folder inside a private one",
+      "accounts": ["premium"],
+      "actions": ["create-folder"],
+      "parent": "premium-private",
+      "visibility": "public",
+      "expected": "not-permitted"
+    },
+    {
+      "why": "an asset request must name the asset's own folder, even a public one",
+      "accounts": ["owner"],
+      "actions": ["view", "tag", "rename", "move", "delete"],
+      "asset": "photo",
+      "folder": "elsewhere",
+      "expected": "not-visible"
+    },
+    {
+      "why": "so a private asset can't be reached by pairing it with a public folder",
+      "accounts": ["premium-2"],
+      "actions": ["view"],
+      "asset": "private-photo",
+      "folder": "trips",
+      "expected": "not-visible"
+    },
+    {
+      "why": "making a shared folder is refused today",
+      "accounts": ["owner", "premium"],
+      "actions": ["create-folder"],
+      "parent": "root",
+      "visibility": "shared",
+      "expected": "shared-folders-not-supported"
+    },
+    {
+      "why": "making a shared folder is refused today, even in your own shared folder",
+      "accounts": ["premium"],
+      "actions": ["create-folder"],
+      "parent": "premium-shared",
+      "visibility": "shared",
+      "expected": "shared-folders-not-supported"
+    },
+    {
+      "why": "until share lists exist, another account can't see a shared folder, whatever it asks; the owner role included",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["list", "upload", "rename-folder", "move-folder", "delete-folder"],
+      "folder": "premium-shared",
+      "expected": "not-visible"
+    },
+    {
+      "why": "until share lists exist, another account can't see a shared folder's assets",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["view", "tag", "rename", "move", "delete"],
+      "asset": "shared-photo",
+      "folder": "premium-shared",
+      "expected": "not-visible"
+    },
+    {
+      "why": "another account can't make folders in a shared folder it can't see",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["create-folder"],
+      "parent": "premium-shared",
+      "visibility": "shared",
+      "expected": "not-visible"
+    },
+    {
+      "why": "someone else's shared root stays hidden, not just protected",
+      "accounts": ["owner", "premium-2"],
+      "actions": ["rename-folder"],
+      "folder": "premium-shared-root",
+      "expected": "not-visible"
+    },
+    {
+      "why": "its owner can list, upload and manage a shared folder",
+      "accounts": ["premium"],
+      "actions": ["list", "upload", "rename-folder", "move-folder", "delete-folder"],
+      "folder": "premium-shared",
+      "expected": "allowed"
+    },
+    {
+      "why": "its owner can view, tag and manage the assets in a shared folder",
+      "accounts": ["premium"],
+      "actions": ["view", "tag", "rename", "move", "delete"],
+      "asset": "shared-photo",
+      "folder": "premium-shared",
+      "expected": "allowed"
+    },
+    {
+      "why": "its owner still can't rename, move or delete their shared root",
+      "accounts": ["premium"],
+      "actions": ["rename-folder", "move-folder", "delete-folder"],
+      "folder": "premium-shared-root",
+      "expected": "root-folder"
+    },
+    {
+      "why": "a branch keeps one visibility: no public folder inside a shared one",
+      "accounts": ["premium"],
+      "actions": ["create-folder"],
+      "parent": "premium-shared",
+      "visibility": "public",
+      "expected": "not-permitted"
+    },
+    {
+      "why": "no private folder inside a shared one either: refused as unsupported first",
+      "accounts": ["premium"],
+      "actions": ["create-folder"],
+      "parent": "premium-shared",
+      "visibility": "private",
+      "expected": "private-folders-not-supported"
+    },
+    {
+      "why": "no shared folder inside a private one either: refused as unsupported first",
+      "accounts": ["premium"],
+      "actions": ["create-folder"],
+      "parent": "premium-private",
+      "visibility": "shared",
+      "expected": "shared-folders-not-supported"
+    },
+    {
+      "why": "so a shared asset can't be reached by pairing it with a public folder",
+      "accounts": ["premium-2"],
+      "actions": ["view"],
+      "asset": "shared-photo",
+      "folder": "trips",
+      "expected": "not-visible"
+    }
+  ]
+}

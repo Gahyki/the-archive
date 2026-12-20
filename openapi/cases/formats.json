@@ -1,0 +1,63 @@
+{
+  "about": "Whether the type the store sniffed fits the declared one. The store and the api (AcceptedMime.sniffedFitsDeclared) must agree on each.",
+  "sniffedFitsDeclared": [
+    {
+      "declared": "image/jpeg",
+      "sniffed": "image/png",
+      "fits": true
+    },
+    {
+      "declared": "image/jpeg",
+      "sniffed": "application/pdf",
+      "fits": false
+    },
+    {
+      "declared": "video/mp4",
+      "sniffed": "audio/mp4",
+      "fits": true,
+      "why": "an audio-only .mp4"
+    },
+    {
+      "declared": "audio/mp4",
+      "sniffed": "video/mp4",
+      "fits": true
+    },
+    {
+      "declared": "audio/aac",
+      "sniffed": "video/quicktime",
+      "fits": true
+    },
+    {
+      "declared": "video/quicktime",
+      "sniffed": "audio/mp4",
+      "fits": true
+    },
+    {
+      "declared": "video/mp4",
+      "sniffed": "audio/aac",
+      "fits": false,
+      "why": "ADTS AAC isn't an MP4 container"
+    },
+    {
+      "declared": "video/mp4",
+      "sniffed": "audio/mpeg",
+      "fits": false
+    },
+    {
+      "declared": "audio/mpeg",
+      "sniffed": "audio/mp4",
+      "fits": true,
+      "why": "same kind"
+    },
+    {
+      "declared": "audio/mpeg",
+      "sniffed": "video/mp4",
+      "fits": false
+    },
+    {
+      "declared": "image/heic",
+      "sniffed": "video/mp4",
+      "fits": false
+    }
+  ]
+}

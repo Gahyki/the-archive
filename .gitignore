@@ -1,0 +1,35 @@
+# Gradle and Kotlin
+.gradle/
+build/
+.kotlin/
+.attach_pid*
+gradle/verification-metadata.dryrun.xml
+
+# Editors
+.idea/
+*.iml
+.vscode/
+
+# Web (Node)
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Local configuration and secrets
+.vercel/
+.env
+.env.*
+!.env.example
+*.pem
+
+# Store data and other local data (a data link to another disk too)
+data/
+/data
+*.data/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
